@@ -41,7 +41,24 @@
 #define INVALID_FIELD_IN_PARAM_LIST 0x26
 #define PARAMETER_LIST_LENGTH_ERR 0x1a
 
-static const char * sg_snt_rev_s = "0101";      /* N.B. keep 4 bytes long */
+/* Use following as pseudo version number */
+static const char * sg_snt_rev_s = "0102";      /* N.B. keep 4 bytes long */
+
+/*****************************************************************************
+ * Table of facilities that have been converted to support
+ *      SCSI / NVMe Translation (SNT) T10/BSR INCITS 584
+ *
+ * Standard INQUIRY                                  done
+ *   VPD page 0x80  (Unit serial number)             no change, was ok
+ *   VPD page 0x83                                   done
+ *   VPD page 0x87  (Extended INQUIRY)               done
+ *   VPD page 0x8e  (SG_NVME_VPD_T10_INFO)           added
+ *   VPD page 0xb0  (Block Limits)                   added
+ *   VPD page 0xb1  (Block device characteristics)   no change
+ *   VPD page 0xb2  (Logical block provisioning)     added
+ *   VPD page 0xde  (SG_NVME_VPD_NICR, sg3_utils specific) kept
+ *
+ ***************************************************************************/
 
 static const char * nvme_scsi_vendor_str = "NVMe    ";
 
@@ -177,14 +194,15 @@ sg_snt_mk_sense_invalid_fld(struct sg_snt_result_t * resp, bool in_cdb,
  * protocol (tproto) should be -1 if not known, else SCSI value.
  * N.B. Does not write total VPD page length into dip[2:3] . */
 int
-sg_make_vpd_devid_for_nvme(const uint8_t * nvme_id_ctl_p,
-                           const uint8_t * nvme_id_ns_p /* can be NULL */,
+sg_make_vpd_devid_for_nvme(const uint8_t * nvme_id_ctlp,
+                           const uint8_t * nvme_id_nsp /* can be NULL */,
                            int pdt, int tproto, uint8_t * dip, int max_di_len)
 {
-    const bool have_fguid = ! sg_all_zeros(nvme_id_ctl_p + 112, 16);
+    const bool have_fguid = ! sg_all_zeros(nvme_id_ctlp + 112, 16);
+    const int subnqn_des_len = 0xe0; /* per t10.org document 26-091r0.pdf */
     int k, n;
 
-    if ((NULL == nvme_id_ctl_p) || (NULL == dip) || (max_di_len < 56))
+    if ((NULL == nvme_id_ctlp) || (NULL == dip) || (max_di_len < 56))
         return 0;
 
     /* Build a "T10 Vendor ID based designator" (desig_id=1) for controller */
@@ -204,7 +222,7 @@ sg_make_vpd_devid_for_nvme(const uint8_t * nvme_id_ctl_p,
      * (MN) and product serial number (SN) concaternated together, separated
      * by a '_'. This is not mandated or even suggested by snt-r05 but does
      * help with the "visibility" of the response.  */
-    memcpy(dip + 16, nvme_id_ctl_p + 24, 40);  /* MN */
+    memcpy(dip + 16, nvme_id_ctlp + 24, 40);  /* MN */
     for (k = 40; k > 0; --k) {
         if (' ' == dip[15 + k])
             dip[15 + k] = '_'; /* convert trailing spaces */
@@ -216,7 +234,7 @@ sg_make_vpd_devid_for_nvme(const uint8_t * nvme_id_ctl_p,
     n = 16 + 1 + k;
     if (max_di_len < (n + 20))
         return 0;
-    memcpy(dip + n, nvme_id_ctl_p + 4, 20); /* SN */
+    memcpy(dip + n, nvme_id_ctlp + 4, 20); /* SN */
     for (k = 20; k > 0; --k) {  /* trim trailing spaces */
         if (' ' == dip[n + k - 1])
             dip[n + k - 1] = '\0';
@@ -237,35 +255,35 @@ sg_make_vpd_devid_for_nvme(const uint8_t * nvme_id_ctl_p,
             dip[n + 1] = 0x23; /* PIV=0, ASSOC=2 (target dev), desig_typ=3 */
         }
         dip[n + 3] = 16;
-        memcpy(dip + n + 4, nvme_id_ctl_p + 112, 16);
+        memcpy(dip + n + 4, nvme_id_ctlp + 112, 16);
         n += 20;
     }
 
     /* Look for NGUID (16 byte identifier) in NVME Identify (namespace) */
-    if (nvme_id_ns_p && (! sg_all_zeros(nvme_id_ns_p + 104, 16))) {
+    if (nvme_id_nsp && (! sg_all_zeros(nvme_id_nsp + 104, 16))) {
         if (max_di_len < (n + 20))
             return n;
         dip[n + 0] = 0x1;  /* Prococol id=0, code_set=1 (binary) */
         dip[n + 1] = 0x02; /* PIV=0, ASSOC=0 (lu), desig_typ=2 (eui) */
         dip[n + 3] = 16;
-        memcpy(dip + n + 4, nvme_id_ns_p + 104, 16);
+        memcpy(dip + n + 4, nvme_id_nsp + 104, 16);
         n += 20;
     }
 
     /* Look for EUI64 (8 byte) field in NVME Identify (namespace) */
-    if (nvme_id_ns_p && (! sg_all_zeros(nvme_id_ns_p + 120, 8))) {
+    if (nvme_id_nsp && (! sg_all_zeros(nvme_id_nsp + 120, 8))) {
         if (max_di_len < (n + 12))
             return n;
         dip[n + 0] = 0x1;  /* Prococol id=0, code_set=1 (binary) */
         dip[n + 1] = 0x02; /* PIV=0, ASSOC=0 (lu), desig_id=2 (eui) */
         dip[n + 3] = 8;
-        memcpy(dip + n + 4, nvme_id_ns_p + 120, 8);
+        memcpy(dip + n + 4, nvme_id_nsp + 120, 8);
         n += 12;
     }
 
     /* Look for SUBNQN field in the NVME Identify (controller) */
-    if (! sg_all_zeros(nvme_id_ns_p + 768, 256)) {
-        if (max_di_len < (n + 259))
+    if (! sg_all_zeros(nvme_id_ctlp + 768, subnqn_des_len)) {
+        if (max_di_len < (n + subnqn_des_len + 4))
             return n;
         if (tproto >= 0) {
             dip[n + 0] = ((0xf & tproto) << 4) | 0x3;  /* code_set=utf8 */
@@ -274,9 +292,9 @@ sg_make_vpd_devid_for_nvme(const uint8_t * nvme_id_ctl_p,
             dip[n + 0] = 0x3;  /* Prococol id=0, code_set=3 (utf-8) */
             dip[n + 1] = 0x28; /* PIV=0, ASSOC=2 (target dev), desig_typ=8 */
         }
-        dip[n + 3] = 16;
-        memcpy(dip + n + 4, nvme_id_ctl_p + 768, 255);
-        n += 255 + 4;
+        dip[n + 3] = subnqn_des_len;
+        memcpy(dip + n + 4, nvme_id_ctlp + 768, subnqn_des_len);
+        n += subnqn_des_len + 4;
     }
     /* there is a UUID descriptor to be added */
     /* there is a SES descriptor to be added */
@@ -284,8 +302,62 @@ sg_make_vpd_devid_for_nvme(const uint8_t * nvme_id_ctl_p,
     return n;
 }
 
+/* Build Extended Inquiry VPD page per t10.org document snt-r05.pdf */
+int
+sg_make_vpd_ext_inq_for_nvme(const uint8_t * nvme_id_ctlp, int pdt,
+                             uint16_t oncs, uint8_t * dip, int max_di_len)
+{
+    const int ext_inq_des_len = 0x3c;
+    int n = 0;
+    uint8_t byt;
+    uint16_t x16;
+
+    if ((NULL == nvme_id_ctlp) || (NULL == dip) || (max_di_len < 56))
+        return 0;
+    if (max_di_len < (n + ext_inq_des_len + 4))
+        return n;
+    memset(dip, 0, ext_inq_des_len + 4);
+    dip[0] = 0x1f & pdt;  /* (PQ=0)<<5 | (PDT=pdt); 0 or 0xd (SES) */
+    dip[1] = 0x86;      /* Extended Inquiry VPD page number */
+    /* Assume or specify this SNTL does not support protection info */
+    dip[n + 4] = 0x0;  /* Activate_microcode, SPT and GRD/APP/REF CHKs
+                        * all 0 */
+    dip[n + 5] = 0x21; /* UASK_SUP=1, GROUP_SUP=0, PRIOR_SUP=0, HEAD_SUP=0,
+                        * ORDSUP=0 * and SIMPSUP=1 */
+    /* Optional NVM Command Support (ONCS) word, NVMWUSV bit maps to WU_SUP
+     * and Volatile Write Cache (VWC) byte, bit VWC (bit 0) maps to V_SUP */
+    if (oncs & 0x1)
+        dip[n + 6] |= 0x8;
+    byt = nvme_id_ctlp[525];
+    if (byt & 0x1)
+        dip[n + 6] |= 0x1;
+
+    dip[n + 7] = 0x1;  /* NO_PI_CHK=0, P_I_I_SUP=0, LUICLR=1 */
+    dip[n + 8] = 0x0;  /* LU_COLLECTION_TYPE=0, R_SUP=0, RTD_SUP=0,
+                        * HSSRELEF=0 */
+    dip[n + 9] = 0x0;  /* MULTI I_T NEXUS MICROCODE DOWNLOAD = 0 */
+    x16 = sg_get_unaligned_le16(nvme_id_ctlp + 316);    /* EDSTT */
+    sg_put_unaligned_be16(x16, dip + 10);  /* Extended Self-test time (min) */
+    dip[n + 12] = 0x10;  /* POA_SUP=0, HRA_SUP=0, VSA_SUP=0, DMS_VALID=1,
+                          * TPSBV=0 */
+    dip[n + 13] = 0x0;   /* Maximum supported sense data length = 0, (not
+                          * reported); was 0x40 */
+    dip[n + 14] = 0x0;   /* IBS=0, IAS=0, SAC=0, NRD1=0, NRD0=0 */
+    /* Maximum Inquiry change logs = 0 (2 bytes starting at dip[n + 15] */
+    /* Maximum Mode page change logs = 0 (2 bytes starting at dip[n + 17] */
+    dip[n + 19] = 0x46;  /* DM_MD_4=0, DM_MD_5=1, DM_MD_7=0, DM_MD_D=0,
+                          * DM_MD_E=1, DM_MD_F=1 */
+    /* Inactive time policies supported descriptor = 0 (2 bytes at
+     * dip[n + 20] */
+    /* Active time policies supported descriptor = 0 (2 bytes at
+     * dip[n + 22] */
+    /* Total time policies supported descriptor = 0 (2 bytes at dip[n + 24] */
+
+    n += ext_inq_des_len + 4;
+    return n;
+}
+
 /* Subset of what is required for the NVMe Information VPD page (see
- * snt-r05 at www.t10.org). See the in-code comment about PCI Device ID
  * and friends. VPD page code is 0x8e .
  */
 int
@@ -983,6 +1055,11 @@ sg_snt_resp_inq(struct sg_snt_dev_state_t * dsp, const uint8_t * cdbp,
 {
     bool evpd;
     uint16_t alloc_len, pg_cd;
+    const uint16_t oncs = sg_get_unaligned_le16(nvme_id_ctlp + 520);
+    const bool dsm = 0x4 & oncs; /* also set by (CNS 06h, CSI 00h), DMRL
+                                  * field and friends, bypass for now */
+    const bool wz = 0x8 & oncs;  /* NVMDSMSV; also set by WZSL in CNS 06h
+                                  * and CSI 00h, bypass latter for now */
     int n = 0;
     uint8_t inq_din[600];
     static const int inq_din_sz = sizeof(inq_din);
@@ -1002,16 +1079,18 @@ sg_snt_resp_inq(struct sg_snt_dev_state_t * dsp, const uint8_t * cdbp,
         case 0:
             /* inq_din[0] = (PQ=0)<<5 | (PDT=0); prefer pdt=0xd --> SES */
             inq_din[1] = pg_cd;
-            n = 13;
+            n = 15;
             sg_put_unaligned_be16(n - 4, inq_din + 2);
-            inq_din[4] = 0x0;
-            inq_din[5] = 0x80;
-            inq_din[6] = 0x83;
-            inq_din[7] = 0x86;
-            inq_din[8] = 0x87;
+            inq_din[4] = 0x0;           /* this VPD page */
+            inq_din[5] = 0x80;          /* Unit serial number VPD page */
+            inq_din[6] = 0x83;          /* Device Identification VPD page */
+            inq_din[7] = 0x86;          /* Extended Inquiry VPD page */
+            inq_din[8] = 0x87;          /* Mode page policy VPD page */
             inq_din[9] = SG_NVME_VPD_T10_INFO;     /* 0x8e */
-            inq_din[10] = 0x92;
-            inq_din[11] = 0xb1;
+            inq_din[10] = 0x92;         /* SCSI feature sets VPD page */
+            inq_din[11] = 0xb0;         /* Block limits VPD page */
+            inq_din[12] = 0xb1;   /* Block device characteristics VPD page */
+            inq_din[13] = 0xb2;   /* Logical block provisioning VPD page */
             inq_din[n - 1] = SG_NVME_VPD_NICR;     /* last VPD number */
             break;
         case 0x80:
@@ -1023,7 +1102,7 @@ sg_snt_resp_inq(struct sg_snt_dev_state_t * dsp, const uint8_t * cdbp,
             break;
         case 0x83:
             /* will be long, the "SUBNQN-based Target Device Designation
-             * descriptor" alone is 259 bytes long */
+             * descriptor" alone is 224+4 bytes long */
             n = sg_make_vpd_devid_for_nvme(nvme_id_ctlp, nvme_id_nsp,
                                            dsp->pdt, 0xb /* PCIe */,
                                            inq_din, inq_din_sz);
@@ -1031,12 +1110,10 @@ sg_snt_resp_inq(struct sg_snt_dev_state_t * dsp, const uint8_t * cdbp,
                 sg_put_unaligned_be16(n - 4, inq_din + 2);
             break;
         case 0x86:      /* Extended INQUIRY (per SFS SPC Discovery 2016) */
-            inq_din[1] = pg_cd;
-            n = 64;
-            sg_put_unaligned_be16(n - 4, inq_din + 2);
-            inq_din[5] = 0x1;          /* SIMPSUP=1 */
-            inq_din[7] = 0x1;          /* LUICLR=1 */
-            inq_din[13] = 0x40;        /* max supported sense data length */
+            n = sg_make_vpd_ext_inq_for_nvme(nvme_id_ctlp, dsp->pdt,
+                                             oncs, inq_din, inq_din_sz);
+            if (n > 3)
+                sg_put_unaligned_be16(n - 4, inq_din + 2);
             break;
         case 0x87:      /* Mode page policy (per SFS SPC Discovery 2016) */
             inq_din[1] = pg_cd;
@@ -1058,13 +1135,63 @@ sg_snt_resp_inq(struct sg_snt_dev_state_t * dsp, const uint8_t * cdbp,
             sg_put_unaligned_be16(n - 4, inq_din + 2);
             inq_din[9] = 0x1;  /* SFS SPC Discovery 2016 */
             break;
+        case 0xb0:      /* Block Limits */
+            inq_din[1] = pg_cd;
+            n = 0x3e;
+            sg_put_unaligned_be16(n - 4, inq_din + 2);
+            inq_din[4] = 0x1;         /* WSNZ=1 */
+            /* Maximum compare and write length = 0 (cmd not supported),
+             * byte 5 */
+            /* Optimal transfer length granularity = 0 (not reported)
+             * bytes 6,7 */
+            /* Maximum transfer length = 0 (not reported) bytes 8-11 */
+            /* Optimal transfer length = 0 (not reported) bytes 12-15 */
+            /* Maximum prefetch length = 0 (not reported) bytes 16-19 */
+            /* Maximum Unmap LBA count = 0 (not reported) bytes 20-23 */
+            /* Maximum Unmap block descriptor count = 0 (not reported)
+             * bytes 24-27 */
+            /* Optimal Unmap granularity = 0 (not reported) bytes 28-31 */
+            /* Unmap granularity alignment = 0 (invalid), UGAVALID=0,
+             * bytes 32-35 */
+            /* Maximum write same length = 0 (not reported) bytes 36-43 */
+            /* Maximum atomic transfer length = 0 (not reported)
+             * bytes 44-47 */
+            /* Atomic alignment = 0 (not reported) bytes 48-51 */
+            /* Atomic transfer length granularity = 0 (not reported)
+             * bytes 52-55 */
+            /* Maximum Atomic transfer length with atomic boundary = 0
+             * (not reported) bytes 56-59 */
+            /* Maximum Atomic boundary size = 0 (not reported) bytes 60-63 */
+            /* Maximum coalescing copy LBA range descriptors = 0
+             * (not reported) bytes 65-65 */
+            break;
         case 0xb1:      /* Block Device Characteristics */
             inq_din[1] = pg_cd;
             n = 64;
             sg_put_unaligned_be16(n - 4, inq_din + 2);
             /* inq_din[3] = 0x3c; */
-            inq_din[5] = 0x01;
+            /* sg_put_unaligned_be16(0, inq_din + 4); should check CNS=8
+             * RMEDIA bit */
+            /* inq_din[6] = 0x0;   Product type not indicated */
+            /* inq_din[7] = 0x0;   WABEREQ=0 WACEREQ=0
+             * Nominal_form_factor=0 */
+            inq_din[8] = 0x02; /* MACT=0 (see log page identifier 16h),
+                                * RBWZ=0, BOCS=0, FUAB=1, VBULS=0 */
             break;
+        case 0xb2:      /* Logical Block Provisioning */
+            inq_din[1] = pg_cd;
+            n = 8;
+            sg_put_unaligned_be16(n - 4, inq_din + 2);
+            /* inq_din = 0x0;  threshold_exponent=0 (not supported) */
+            if (dsm)
+                inq_din[5] |= 0x80;     /* lbpu=1 UNMAP supported */
+            if (wz)
+                inq_din[5] |= 0x60; /* lbpws,lpbws10=1,1 WRITE SAME sup. */
+            inq_din[6] = 0x1;       /* minimum_percentage=0
+                                     * provisioning_type=1 */
+            /* inq_din[7] = 0x0;   threshold_percentage=0 */
+            break;
+        /* >>>>>>> case 0xb4:  Supported Block lengths and Protection types */
         case SG_NVME_VPD_NICR:  /* 0xde (vendor (sg3_utils) specific) */
             /* 16 byte page header then NVME Identify controller response */
             inq_din[1] = pg_cd;
@@ -1073,9 +1200,9 @@ sg_snt_resp_inq(struct sg_snt_dev_state_t * dsp, const uint8_t * cdbp,
             memcpy(inq_din + 16, sg_snt_prod_s, 16);
             memcpy(inq_din + 32, sg_snt_rev_s, 4);
             n = 64 + 4096;
-            cp_id_ctl = true;
+            cp_id_ctl = true;   /* copies nvme_id_ctl, see next if */
             break;
-        default:        /* Point to page_code field in cdb */
+        default:        /* sense data points to page_code field in cdb */
             sg_snt_mk_sense_invalid_fld(resp, true, 2, 7);
             return -1;
         }

@@ -1792,7 +1792,7 @@ decode_block_dev_ch_vpd(const uint8_t * buff, int len, struct opts_t * op,
         sgj_pr_hr(jsp, "  %s\n", nrm);
         sgj_js_nv_ihexstr(jsp, jop, mrr_j, 1, NULL, nrm);
     } else if ((u < 0x401) || (0xffff == u)) {
-        sgj_pr_hr(jsp, "  %s [0x%x]\n", rsv_s, u);
+        sgj_pr_hr(jsp, "  %s is %s [0x%x]\n", mrr_j, rsv_s, u);
         sgj_js_nv_ihexstr(jsp, jop, mrr_j, u, NULL, rsv_s);
     } else {
         sgj_js_nv_ihex_nex(jsp, jop, mrr_j, u, true,

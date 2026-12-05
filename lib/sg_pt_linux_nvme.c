@@ -469,8 +469,10 @@ sg_nvme_check_enclosure_override(struct sg_pt_linux_scsi * ptp, int vb)
 
 static int
 sg_nvme_do_identify(struct sg_pt_linux_scsi * ptp, uint32_t nsid,
-                    uint32_t dw10 /* usually CNS */, uint32_t dw11,
-                    uint32_t dw14, int time_secs, int u_len, uint8_t * up,
+                    uint32_t dw10 /* CNS, always required */,
+                    uint32_t dw11 /* CSI, for CNS >= 5; otherwise: 0 */,
+                    uint32_t dw14, /* 0 or UUID index, index >= 1 */
+                    int time_secs, int u_len, uint8_t * up,
                     int vb)
 {
     struct sg_nvme_passthru_cmd cmd;
@@ -502,8 +504,10 @@ sg_nvme_cache_identify_ctl(struct sg_pt_linux_scsi * ptp, int time_secs,
         pr2ws("%s: sg_memalign() failed to get memory\n", __func__);
         return sg_convert_errno(ENOMEM);
     }
-    ret = sg_nvme_do_identify(ptp, 0 /* nsid */, 0x1 /* CNS */, 0 /* dw11 */,
-                              0 /* dw14 */, time_secs, pg_sz, up, vb);
+    ret = sg_nvme_do_identify(ptp, 0 /* nsid, don't care */, 0x1 /* CNS */,
+                              0 /* dw11 CSI, don't care */,
+                              0 /* dw14 UUID index, don't care */, time_secs,
+                              pg_sz, up, vb);
     if (0 == ret)
        sg_nvme_check_enclosure_override(ptp, vb);
     return (ret < 0) ? sg_convert_errno(-ret) : ret;
@@ -615,7 +619,8 @@ sg_ln_snt_inq(struct sg_pt_linux_scsi * ptp, const uint8_t * cdbp,
     if (evpd && ((0x83 == pg_cd) || (SG_NVME_VPD_T10_INFO == pg_cd))) {
         if ((ptp->nvme_nsid > 0) &&
             (ptp->nvme_nsid < SG_NVME_BROADCAST_NSID)) {
-            nvme_id_nsp = sg_memalign(pg_sz, pg_sz, &free_nvme_id_nsp, false);
+            nvme_id_nsp = sg_memalign(pg_sz, pg_sz, &free_nvme_id_nsp,
+                                       false);
             if (nvme_id_nsp) {   /* CNS=0x0 Identify namespace */
                 res = sg_nvme_do_identify(ptp, ptp->nvme_nsid,
                                           0x0 /* [CNS] */, 0 /* dw11 */,

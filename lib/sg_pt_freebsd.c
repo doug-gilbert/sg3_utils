@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-/* sg_pt_freebsd version 1.53 20260623 */
+/* sg_pt_freebsd version 1.54 20261202 */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -2199,11 +2199,6 @@ sg_snt_senddiag(struct sg_pt_freebsd_scsi * ptp, const uint8_t * cdbp,
             return 0;
         } else
             return 0;     /* nothing to do */
-        if (dout_len > 0) {
-            if (vb)
-                pr2ws("%s: dout given but PF clear\n", __func__);
-            return SCSI_PT_DO_BAD_PARAMS;
-        }
     }
     if (dout_len < 4) {
         if (vb)
@@ -2306,11 +2301,6 @@ sg_snt_recvdiag(struct sg_pt_freebsd_scsi * ptp, const uint8_t * cdbp,
             return 0;
         } else
             return 0;     /* nothing to do */
-        if (din_len > 0) {
-            if (vb)
-                pr2ws("%s: din given but PCV clear\n", __func__);
-            return SCSI_PT_DO_BAD_PARAMS;
-        }
     }
     n = din_len;
     n = (n < alloc_len) ? n : alloc_len;
