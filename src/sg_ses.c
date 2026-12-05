@@ -39,7 +39,7 @@
  * commands tailored for SES (enclosure) devices.
  */
 
-static const char * version_str = "2.90 20260821";    /* ses4r05 */
+static const char * version_str = "2.91 20261204";    /* ses4r05 */
 
 #define MY_NAME "sg_ses"
 
@@ -4486,9 +4486,14 @@ threshold_sdp(const struct th_es_t * tesp, uint32_t ref_gen_code,
         et = tdhp->etype;
         se_id_s = (0 == tdhp->se_id) ? "primary" : NULL;
         if (! threshold_used(et)) {
+            int skip = (tdhp->num_elements + 1) * 4;
+
             if (op->verbose > 3)
                 pr2serr("%s: skipping %s %u, does not use thresholds\n",
                         __func__, et_s, et);
+            if (skip > (last_bp + 1 - bp))
+                goto truncated;
+            bp += skip;
             continue;
         }
         match_ind_th = (op->ind_given && (k == op->ind_th));

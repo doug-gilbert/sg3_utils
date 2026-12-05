@@ -3,7 +3,7 @@ some description at the top of its ".c" file. All utilities in the src
 directory have their own "man" pages. There is also a sg3_utils man page.
 References to github are to https://github.com/doug-gilbert/sg3_utils
 
-ChangeLog for pre-release sg3_utils-1.49.5 [20261204] [svn: r1160]
+ChangeLog for pre-release sg3_utils-1.49.5 [20261204] [svn: r1161]
   Start with 3 part version number at .5 to leave room for any
   serious bug fixes to use .1 through .4
   - bump version numbers for important files like configure.ac
@@ -29,6 +29,8 @@ ChangeLog for pre-release sg3_utils-1.49.5 [20261204] [svn: r1160]
   - sg_logs: correct man page read-only option. From Chris
     Dinneen, github PR #94
   - sg_modes: suggest adding --dbd after illegal request
+  - sg_ses: advance buffer pointer when skipping non-threshold
+    types in page 0x5, github PR #100
   - sg_vpd: correct naming of NVMe Information VPD page
     - partially implement NVMe Information page (snt-r05)
     - use 'sg3_utils NVMe Information (Identify Controller
